@@ -61,7 +61,10 @@
               pname = "ooparts-${component}";
               version = "0.2.0";
               inherit src;
-              systems = [ settings.library settings.tests ]
+              # The curses suite imports the public library. Use that single
+              # ASDF root on x86 Linux CLISP to avoid a crash on the second load.
+              systems = lib.optional (!(component == "curses" && impl == "clisp" && system == "x86_64-linux")) settings.library
+                ++ [ settings.tests ]
                 ++ lib.optionals (component == "curry" || component == "all") [ "ooparts/curry/user" ]
                 ++ lib.optionals (component == "prolog" || component == "all") [ "ooparts/prolog/text/cli" ]
                 ++ lib.optionals (component == "sat" || component == "all") [ "ooparts/sat/cli" ];

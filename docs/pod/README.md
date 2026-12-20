@@ -12,7 +12,7 @@ Q<B<Important>>
 
 =note Review this"
               :inline-commands
-              (list (cons "Q" (lambda (children) (list* :mark nil children))))
+              (list (cons "Q" (lambda (children) (list :element :mark nil children))))
               :block-commands
               (list (cons "note" (lambda (s) (ooparts/document:element :aside nil s)))))))
   (ooparts/document:render-html5 tree :fragment t))
@@ -37,12 +37,15 @@ a full named entity catalog and lossless POD round trips are outside this subset
 ## Reusing the tree
 
 `ooparts/document` loads independently. A node is a string or
-`(keyword-tag attribute-alist . children)`. Attributes pair keyword names
-with strings. The transparent root is `(:document nil ...)`.
+a fixed-arity Prolog term `(:element tag attributes children)`. Both
+attributes and children are proper lists. Each attribute is an
+`(:attr name value)` term with a keyword name and a string value.
+The transparent root is `(:element :document nil children)`. The HTML5
+writer consumes these terms directly.
 
 ```lisp
 (ooparts/document:render-html5
- (ooparts/document:element :p '((:class . "intro")) "a & b")
+ (ooparts/document:element :p '((:attr :class "intro")) "a & b")
  :title "Example")
 ```
 
@@ -61,3 +64,7 @@ handlers can access their original markup. Inline rules match opening and
 closing widths and synthesize nested formatting nodes. Each phrase runs in
 a private grammar database. Handlers run when projecting the chosen tree,
 outside Prolog backtracking.
+
+The block grammar cuts after the common `=over` token and then chooses
+between a list and a quotation. Cutting to a list on `=over` alone would
+incorrectly reject quotations.

@@ -96,11 +96,11 @@
 
 (defparameter *grammar*
   (let ((*database* (make-database)))
-    (---> (document ?rest) '(:nl) ! (document ?rest))
-    (--> (document (?head . ?rest)) (statement ?head) '(:nl) ! (document ?rest))
+    (---> (document ?rest) '(:nl) (document ?rest))
+    (--> (document (?head . ?rest)) (statement ?head) '(:nl) (document ?rest))
     (--> (document nil))
-    (---> (statement (:explicit ?path)) '(:header) (path ?path) '(:end-header))
-    (--> (statement (:append ?path)) '(:series) (path ?path) '(:end-series))
+    (---> (statement (:explicit ?path)) '(:header) ! (path ?path) '(:end-header))
+    (--> (statement (:append ?path)) '(:series) ! (path ?path) '(:end-series))
     (--> (statement ?binding) (binding ?binding))
     (---> (binding (:bind ?path ?x)) (path ?path) '(:equals) (value ?x))
     (---> (path (?key . ?more)) '((:key ?key)) (suffix ?more))
@@ -108,37 +108,38 @@
     (--> (suffix nil))
 
     (---> (value ?x) '((:scalar ?x)))
-    (--> (value (:array ?xs)) '(:array) (lines) (elements ?xs) '(:end-array))
-    (--> (value (:inline ?pairs)) '(:inline) (bindings ?pairs) '(:end-inline))
-    (---> (lines) '(:nl) ! (lines))
-    (--> (lines))
-    (---> (elements (?x . ?more)) (value ?x) ! (lines) (array-tail ?more))
-    (--> (elements nil))
-    (---> (array-tail ?xs) '(:comma) ! (lines) (elements ?xs))
-    (--> (array-tail nil))
-    (---> (bindings (?pair . ?more)) (binding ?pair) ! (binding-tail ?more))
-    (--> (bindings nil))
-    (---> (binding-tail (?pair . ?more)) '(:comma) ! (binding ?pair) (binding-tail ?more))
-    (--> (binding-tail nil))
+    ;; Consume the closing token inside the sequence. Only arrays allow a
+    ;; trailing comma. A comma in an inline table commits to another binding.
+    (--> (value (:array ?xs)) '(:array) ! (elements ?xs))
+    (--> (value (:inline ?pairs)) '(:inline) (bindings ?pairs))
+    (---> (elements nil) '(:end-array) !)
+    (--> (elements ?xs) '(:nl) ! (elements ?xs))
+    (--> (elements (?x . ?xs)) (value ?x) (array-tail ?xs))
+    (---> (array-tail ?xs) '(:comma) ! (elements ?xs))
+    (--> (array-tail ?xs) '(:nl) ! (array-tail ?xs))
+    (--> (array-tail nil) '(:end-array))
+    (---> (bindings nil) '(:end-inline) !)
+    (--> (bindings (?pair . ?more)) (binding ?pair) (binding-tail ?more))
+    (---> (binding-tail nil) '(:end-inline) !)
+    (--> (binding-tail (?pair . ?more)) '(:comma) (binding ?pair) (binding-tail ?more))
     *database*))
 
-;; Keep declaration state until the final projection to ordered alists.
-(defstruct table (kind :implicit) entries)
+;; Keep declaration state separate from the ordered fields of the term.
+(defstruct table (kind :implicit) keys (index (make-hash-table :test #'equal)))
 (defstruct series tables)
 
 (defun add-entry (table key value)
-  (push (cons key value) (table-entries table))
-  value)
+  (push key (table-keys table))
+  (setf (gethash key (table-index table)) value))
 
 (defun descend (table key mode)
-  (let* ((pair (assoc key (table-entries table) :test #'equal))
-         (old (cdr pair)))
+  (multiple-value-bind (old present) (gethash key (table-index table))
     (cond
       ((eq mode :append)
-       (let ((seq (if pair old (add-entry table key (make-series)))))
+       (let ((seq (if present old (add-entry table key (make-series)))))
          (unless (series-p seq) (fail "array of tables"))
          (car (push (make-table :kind :explicit) (series-tables seq)))))
-      ((null pair) (add-entry table key (make-table :kind mode)))
+      ((not present) (add-entry table key (make-table :kind mode)))
       ((and (series-p old) (eq mode :implicit)) (car (series-tables old)))
       ((and (table-p old)
             (or (eq mode :implicit) (eq (table-kind old) :implicit)
@@ -149,9 +150,10 @@
 
 (defun project (obj)
   (typecase obj
-    (table (loop for (key . v) in (nreverse (table-entries obj))
-                 collect (cons key (project v))))
-    (series (map 'simple-vector #'project (nreverse (series-tables obj))))
+    (table (list :object
+                 (loop for key in (nreverse (table-keys obj))
+                       collect (list :field key (project (gethash key (table-index obj)))))))
+    (series (list :array (mapcar #'project (nreverse (series-tables obj)))))
     (t obj)))
 
 (defun materialize (tree)
@@ -159,7 +161,7 @@
              (destructuring-bind (op path value) form
                (declare (ignore op))
                (loop while (cdr path) do (setf table (descend table (pop path) :dotted)))
-               (when (assoc (car path) (table-entries table) :test #'equal)
+               (when (nth-value 1 (gethash (car path) (table-index table)))
                  (error "Duplicate TOML key ~S" (car path)))
                (add-entry table (car path) (convert value))))
            (convert (node)
@@ -167,7 +169,7 @@
                  (nested
                   (lambda ()
                     (ecase (first node)
-                      (:array (map 'simple-vector #'convert (second node)))
+                      (:array (list :array (mapcar #'convert (second node))))
                       (:inline (let ((table (make-table)))
                                  (dolist (pair (second node)) (bind-entry table pair))
                                  (project table)))))))))
@@ -182,7 +184,7 @@
       (project root))))
 
 (defun parse-toml (string)
-  "Parse a TOML document into ordered alists. Preserve temporal literals as strings."
+  "Parse a TOML document into an ordered Prolog object term. Preserve temporal literals as strings."
   (setf string (as-string string))
   (let* ((*text* (with-output-to-string (out)
                    (loop for i below (length string) for c = (char string i)

@@ -1,16 +1,18 @@
 # TOML
 
 Load `ooparts/toml` with ASDF. `parse-toml` accepts a string or UTF-8
-octets, returning ordered alists with string keys.
+octets, returning the [same Prolog terms as JSON](../json/README.md).
 
 ```lisp
 (ooparts/toml:parse-toml "[server]
 ports = [80, 443]
 enabled = true")
-;; => (("server" ("ports" . #(80 443)) ("enabled" . :TRUE)))
+;; => (:object ((:field "server"
+;;               (:object ((:field "ports" (:array (80 443)))
+;;                         (:field "enabled" :true))))))
 ```
 
-Arrays and arrays of tables become simple vectors. Booleans are `:true`
+Arrays and arrays of tables use `(:array values)`. Booleans are `:true`
 and `:false`. Dates and times retain their original strings, including
 fractional precision and offset spelling. Special floats are `:inf`, `:-inf`
 and `:nan`. Finite numeric values follow the [JSON reader](../json/README.md).
@@ -30,4 +32,8 @@ the left side supplies two key tokens and the right side one float.
 The document rule synthesizes ordered bindings and table declarations.
 Array and inline-table productions enforce their separate comma and newline
 rules. After a complete parse, a semantic pass checks declaration history,
-resolves array-of-table ownership and produces the alists.
+resolves array-of-table ownership and emits ordered object terms. Each
+table maintains a key index and a separate insertion order. Cuts following
+distinct header tokens select the declaration kind. Inside an array a
+comma allows a closing bracket, while inside an inline table it requires
+another binding.

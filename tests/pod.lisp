@@ -7,6 +7,16 @@
 (in-package #:ooparts-tests/pod)
 
 (defun run-tests ()
+  (assert (equal (parse-pod "L<x|https://example.org>")
+                 '(:element :document nil
+                   ((:element :p nil
+                     ((:element :a ((:attr :href "https://example.org")) ("x"))))))))
+  (assert (equal (render-html5 (parse-pod "=over
+
+quoted
+
+=back") :fragment t)
+                 "<blockquote><p>quoted</p></blockquote>"))
   (let* ((calls 0)
          (handlers (list (cons "note" (lambda (s) (incf calls) s)))))
     (assert (equal (parse-pod "=begin note
@@ -18,11 +28,11 @@ B<source>
 =end raw
 
 =end note" :block-commands handlers)
-                   '(:document nil "=begin raw
+                   '(:element :document nil ("=begin raw
 
 B<source>
 
-=end raw")))
+=end raw"))))
     (assert (= calls 1))
     (assert (handler-case (progn (parse-pod "=note unused
 
@@ -48,7 +58,7 @@ B<source>
            (source (format nil "ignored~%~%=~A ~A~%~%=cut" name name))
            (tree (parse-pod (encode-utf8 source) :embedded t
                             :block-commands (list (cons name (lambda (s) (element :p nil s)))))))
-      (assert (equal tree (list :document nil (list :p nil name))))))
+      (assert (equal tree (element :document nil (element :p nil name))))))
   (let ((tree (parse-pod "=head1 Title
 
 B<hi I<x>> C<< a > b >> E<amp>
@@ -59,9 +69,9 @@ Q<ok>
 
 =cut
 ignored"
-                :inline-commands (list (cons "Q" (lambda (xs) (list* :mark nil xs))))
+                :inline-commands (list (cons "Q" (lambda (xs) (list :element :mark nil xs))))
                 :block-commands (list (cons "note" (lambda (s) (element :aside nil s)))))))
-    (assert (equal (third tree) '(:h1 nil "Title")))
+    (assert (equal (first (fourth tree)) '(:element :h1 nil ("Title"))))
     (assert (equal (render-html5 tree :fragment t)
                    "<h1>Title</h1><p><strong>hi <em>x</em></strong> <code>a &gt; b</code> &amp;</p><aside>here</aside><p><mark>ok</mark></p>")))
   (assert (equal (render-html5 (parse-pod "=over
@@ -90,7 +100,7 @@ a & b
 =for note hello
 
 E<0x41>E<66>" :block-commands (list (cons "note" #'identity)))
-                 '(:document nil "a & b" "hello" (:p nil "A" "B"))))
+                 '(:element :document nil ("a & b" "hello" (:element :p nil ("A" "B"))))))
   (dolist (s '("B<oops" "=over" "=back" "Q<not registered>" "=begin x
 
 =end y"))

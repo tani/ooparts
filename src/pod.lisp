@@ -35,11 +35,11 @@
           when split do
             (unless (null (cdr tail)) (fail "plain link target"))
             (return-from link-node
-              (list* :a (list (cons :href (subseq part (1+ split))))
+              (list :element :a (list (list :attr :href (subseq part (1+ split))))
                      (nreverse (cons (subseq part 0 split) label))))
           do (push part label))
     (if (and (= (length children) 1) (stringp (first children)))
-        (element :a (list (cons :href (first children))) (first children))
+        (element :a (list (list :attr :href (first children))) (first children))
         (fail "plain link target"))))
 
 (defun inline-node (name children)
@@ -52,7 +52,7 @@
                                           ("C" . :code) ("F" . :i) ("S" . :span))
                                     :test #'equal))))
                (unless tag (error "Unknown POD inline command ~A" name))
-               (list* tag (when (equal name "S") '((:class . "pod-nobr"))) children))))))
+               (list :element tag (when (equal name "S") '((:attr :class "pod-nobr"))) children))))))
 
 (defun opener ()
   (and (look) (char<= #\A (look) #\Z) (eql (look 1) #\<)))
@@ -66,18 +66,20 @@
     ;; Equal widths and matching region names are shared logic variables.
     (---> (inlines (?x . ?more)) (inline ?x) ! (inlines ?more))
     (--> (inlines nil))
-    (---> (inline ?s) '((:text ?s)))
+    (---> (inline ?s) '((:text ?s)) !)
     (--> (inline (:format ?name ?children))
          '((:open ?name ?width)) (inlines ?children) '((:close ?width)))
 
     (---> (blocks (?x . ?more)) (block-node ?x) ! (blocks ?more))
     (--> (blocks nil))
-    (---> (block-node (:leaf ?name ?arg)) '((:line :leaf ?name ?arg)))
-    (--> (block-node (:list ?kind ?items))
-         '((:line :over ?name ?arg)) (items ?kind ?items) '((:line :back ?end ?ignored)))
-    (--> (block-node (:quote ?children))
-         '((:line :over ?name ?arg)) (blocks ?children) '((:line :back ?end ?ignored)))
+    (---> (block-node (:leaf ?name ?arg)) '((:line :leaf ?name ?arg)) !)
+    ;; Both lists and quotations start with OVER. Commit to the container
+    ;; here and choose its content only after seeing the first item.
+    (--> (block-node ?container)
+         '((:line :over ?name ?arg)) ! (container ?container) '((:line :back ?end ?ignored)))
     (--> (block-node ?region) (region ?region))
+    (---> (container (:list ?kind ?items)) (items ?kind ?items) !)
+    (--> (container (:quote ?children)) (blocks ?children))
     (---> (items ?kind ((?label ?body) . ?more))
           '((:line :item ?kind ?label)) (blocks ?body) (more-items ?kind ?more))
     (---> (more-items ?kind ?xs) (items ?kind ?xs) !)
@@ -166,7 +168,7 @@
 
 (defun leaf (name arg)
   (cond ((eq name :pre) (element :pre nil (element :code nil arg)))
-        ((eq name :p) (list* :p nil (inlines (substitute #\Space #\Newline arg))))
+        ((eq name :p) (list :element :p nil (inlines (substitute #\Space #\Newline arg))))
         ((handler-for name *block*) (funcall (handler-for name *block*) arg))
         ((member name '("pod" "encoding") :test #'equal) nil)
         ((equal name "for")
@@ -174,7 +176,7 @@
                 (handler (handler-for (subseq arg 0 end) *block*)))
            (when handler (funcall handler (if end (string-left-trim *white* (subseq arg end)) "")))))
         ((member name '("head1" "head2" "head3" "head4" "head5" "head6") :test #'equal)
-         (list* (aref #(:h1 :h2 :h3 :h4 :h5 :h6) (1- (digit-char-p (char name 4)))) nil (inlines arg)))
+         (list :element (aref #(:h1 :h2 :h3 :h4 :h5 :h6) (1- (digit-char-p (char name 4)))) nil (inlines arg)))
         (t (error "Unknown POD command =~A" name))))
 
 (defun document (tree source)
@@ -185,20 +187,20 @@
                    for text = (inlines label)
                    for content = (children body)
                    append (if (eq kind :dl)
-                              (list (list* :dt nil text) (list* :dd nil content))
-                              (list (list* :li nil (append text content))))))
+                              (list (list :element :dt nil text) (list :element :dd nil content))
+                              (list (list :element :li nil (append text content))))))
            (render (node)
              (destructuring-bind (tag arg &optional data end) node
                (ecase tag
                  (:leaf (leaf arg data))
-                 (:list (nested (lambda () (list* arg nil (items arg data)))))
-                 (:quote (nested (lambda () (list* :blockquote nil (children arg)))))
+                 (:list (nested (lambda () (list :element arg nil (items arg data)))))
+                 (:quote (nested (lambda () (list :element :blockquote nil (children arg)))))
                  (:region
                   (let ((fn (handler-for arg *block*)))
                     (when fn
                       (funcall fn (format nil "~{~A~^~%~%~}"
                                           (coerce (subseq source (1+ data) end) 'list))))))))))
-    (list* :document nil (children tree))))
+    (list :element :document nil (children tree))))
 
 (defun parse-pod (string &key inline-commands block-commands embedded)
   "Parse standalone POD. Per-call command alists map names to node builders."

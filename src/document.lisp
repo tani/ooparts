@@ -4,8 +4,8 @@
 (in-package #:ooparts/document)
 
 (defun element (tag attributes &rest children)
-  "Build a tree of (TAG ATTRIBUTE-ALIST . CHILDREN) with string leaves."
-  (list* tag attributes children))
+  "Build an (:element TAG ATTRIBUTES CHILDREN) term with string leaves."
+  (list :element tag attributes children))
 
 (defun escape-text (s out)
   (loop for c across s do
@@ -25,7 +25,8 @@
 (defun emit (tree out)
   (if (stringp tree)
       (escape-text tree out)
-      (destructuring-bind (tag attrs &rest children) tree
+      (destructuring-bind (op tag attrs children) tree
+        (unless (eq op :element) (error "Expected an element term"))
         (unless (member tag '(:document :section :article :aside :div :span :p
                               :h1 :h2 :h3 :h4 :h5 :h6 :pre :code :em :strong :a
                               :ul :ol :li :dl :dt :dd :blockquote :mark :kbd :samp
@@ -34,7 +35,8 @@
         (let ((name (string-downcase (symbol-name tag))))
           (unless (eq tag :document)
             (format out "<~A" name)
-            (loop for (key . value) in attrs do
+            (loop for (kind key value) in attrs do
+              (unless (eq kind :attr) (error "Expected an attribute term"))
               (unless (member key '(:id :class :title :href :lang :start))
                 (error "Unsupported attribute ~S" key))
               (when (or (not (eq key :href)) (safe-href value))

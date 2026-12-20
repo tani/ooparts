@@ -21,3 +21,13 @@ SBCL validation included `ooparts-tests/toml` and the TOML 1.0 manifest
 of toml-test revision 96fd088. All 208 valid documents parsed and all 509
 invalid documents failed. Value comparisons account for timestamp spelling
 and the representations above. Invalid byte sequences may fail during decoding.
+
+## Grammar
+
+The [DCG](../../src/toml.lisp) uses a private Prolog database. The lexer
+distinguishes key spelling from value spelling so that in `1.2 = 1.2`
+the left side supplies two key tokens and the right side one float.
+The document rule synthesizes ordered bindings and table declarations.
+Array and inline-table productions enforce their separate comma and newline
+rules. After a complete parse, a semantic pass checks declaration history,
+resolves array-of-table ownership and produces the alists.

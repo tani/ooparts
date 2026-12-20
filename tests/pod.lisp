@@ -7,6 +7,42 @@
 (in-package #:ooparts-tests/pod)
 
 (defun run-tests ()
+  (let* ((calls 0)
+         (handlers (list (cons "note" (lambda (s) (incf calls) s)))))
+    (assert (equal (parse-pod "=begin note
+
+=begin raw
+
+B<source>
+
+=end raw
+
+=end note" :block-commands handlers)
+                   '(:document nil "=begin raw
+
+B<source>
+
+=end raw")))
+    (assert (= calls 1))
+    (assert (handler-case (progn (parse-pod "=note unused
+
+=back" :block-commands handlers) nil)
+              (error () t)))
+    (assert (= calls 1)))
+  (dolist (bad '("=item * orphan" "=over
+
+=item * a
+
+=item 2. b
+
+=back" "=begin a
+
+=begin b
+
+=end a
+
+=end b" "B<< x >"))
+    (assert (handler-case (progn (parse-pod bad) nil) (error () t))))
   (when (> char-code-limit #x65e5)
     (let* ((name (string (code-char #x65e5)))
            (source (format nil "ignored~%~%=~A ~A~%~%=cut" name name))

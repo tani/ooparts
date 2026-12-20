@@ -1,8 +1,9 @@
 (uiop:define-package #:ooparts/parsing
   (:use #:cl)
+  (:import-from #:ooparts/prolog #:phrase)
   (:import-from #:ooparts/utf8 #:as-string #:scalar-p)
   (:import-from #:ooparts/regexp #:compile-regexp-string #:match-regexp)
-  (:export #:as-string #:*text* #:*pos* #:look #:take #:eat #:need #:fail #:scan
+  (:export #:parse-tokens #:as-string #:*text* #:*pos* #:look #:take #:eat #:need #:fail #:scan
            #:spaces #:blankp #:fits #:pattern #:quoted #:decimal #:nested))
 (in-package #:ooparts/parsing)
 
@@ -110,3 +111,10 @@
           (let ((value (float (* (parse-integer digits) (expt 10 power)) 1d0)))
             (if (and (zerop value) (char= #\- (char s 0))) -0d0 value)))
         (parse-integer s))))
+
+(defun parse-tokens (database rule tokens)
+  "Run a complete DCG phrase in a private database. Return its synthesized tree."
+  (let* ((goal (list rule '?tree))
+         (answer (first (ooparts/prolog:phrase goal tokens nil :limit 1 :database database))))
+    (unless answer (error "Invalid syntax for ~S." rule))
+    (cdr (assoc '?tree answer))))

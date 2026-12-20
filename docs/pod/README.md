@@ -51,3 +51,13 @@ and attributes, restricts elements and attributes to a fixed vocabulary,
 and drops unsafe hrefs. Supported schemes are HTTP, HTTPS and mailto.
 Handlers are trusted Lisp functions. Tests in `ooparts-tests/pod` cover
 tree shape, escaping, UTF-8 commands, nesting, extensions and malformed input.
+
+## Grammar
+
+Two entry rules in the [DCG](../../src/pod.lisp) handle block structure
+and inline markup. The block rules share logic variables for matching region
+names and consistent list kinds. Raw regions retain paragraph spans so
+handlers can access their original markup. Inline rules match opening and
+closing widths and synthesize nested formatting nodes. Each phrase runs in
+a private grammar database. Handlers run when projecting the chosen tree,
+outside Prolog backtracking.

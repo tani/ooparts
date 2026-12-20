@@ -5,6 +5,11 @@
 (in-package #:ooparts-tests/toml)
 
 (defun run-tests ()
+  (assert (equalp (parse-toml "1.2 = [1.2, {a.b = [true,]}]")
+                  '(("1" ("2" . #(1.2d0 (("a" ("b" . #(:true))))))))))
+  (dolist (s '("x=[1,,2]" "x={a=1
+,b=2}" "x={a=1,a=2}" "[[a]" "a..b=2"))
+    (assert (handler-case (progn (parse-toml s) nil) (error () t))))
   (assert (equalp (parse-toml "a.'b.c' = [0x1f, 1_000, {x=true}, # comment
   1.5,]
 [[fruit]]

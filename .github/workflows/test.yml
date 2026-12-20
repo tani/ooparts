@@ -14,91 +14,36 @@ permissions:
   contents: read
 
 jobs:
-  sbcl:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v30
-      - name: Check inferred layout and license inventories
-        run: nix develop .#sbcl --command python3 tools/check-layout.py
-      - name: Compile SAT with zero notes and warnings
-        run: nix develop .#sbcl --command sbcl --non-interactive --load tools/sat/compile-clean.lisp
-      - name: Run all library suites with a 1 MiB control stack
-        run: nix develop .#sbcl --command sbcl --dynamic-space-size 2048 --control-stack-size 1 --script tools/test.lisp
-      - name: Verify continuation FASL and saved-core reloads
-        run: nix develop .#sbcl --command bash tools/continuation/test.sh
-      - name: Compare SAT with C and exhaustive search
-        run: nix develop .#sbcl --command python3 tools/sat/differential.py --random 1000
-      - name: Compare proof bytes and independently check RUP
-        run: nix develop .#sbcl --command python3 tools/sat/proofs.py
-      - name: Run portable SAT backend and independent comparisons
-        run: |
-          nix develop .#sbcl --command python3 tools/lisp.py --portable-sat tools/test.lisp sat
-          nix develop .#sbcl --command python3 tools/sat/differential.py --portable-sat --random 1000 --build-dir build/sat-portable --report build/sat-portable/results.json
-          nix develop .#sbcl --command python3 tools/sat/proofs.py --portable-sat --build-dir build/sat-portable --report build/sat-portable/proofs.json
-      - name: Test ISO driver isolation and classification
-        run: nix develop .#sbcl --command env ISO_SBCL=sbcl python3 -m unittest discover -s tests/prolog/iso -p 'test_*.py' -v
-      - name: Validate native-model ISO observations
-        run: nix develop .#sbcl --command python3 tools/prolog/iso/run.py --baseline tests/prolog/iso/expectations/baseline.json --strict --jobs 2
-      - name: Validate strict term-model ISO observations
-        run: nix develop .#sbcl --command python3 tools/prolog/iso/run.py --term-model iso --strict --jobs 2 --output build/prolog/iso-strict
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: validation-reports
-          path: |
-            tests/sat/reports/
-            build/sat-portable/
-            build/prolog/iso*/
-  matrix:
-    runs-on: ubuntu-24.04
-    outputs:
-      include: ${{ steps.matrix.outputs.include }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v30
-      - id: matrix
-        name: Evaluate available checks on each platform
-        shell: bash
-        run: |
-          set -euo pipefail
-          include='[]'
-          for target in 'x86_64-linux ubuntu-24.04' 'aarch64-linux ubuntu-24.04-arm' 'aarch64-darwin macos-15'; do
-            read -r system os <<< "$target"
-            names=$(nix eval --json ".#checks.$system" --apply 'checks: builtins.deepSeq (builtins.mapAttrs (_: value: value.drvPath) checks) (builtins.attrNames checks)')
-            include=$(jq -cn --argjson old "$include" --argjson names "$names" --arg os "$os" \
-              '$old + ($names | map({os: $os, check: .}))')
-          done
-          test "$include" != '[]'
-          echo "include=$include" >> "$GITHUB_OUTPUT"
-
-  test:
-    needs: matrix
+  validate:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.matrix.outputs.include) }}
-    name: ${{ matrix.os }} / ${{ matrix.check }}
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        implementation: [sbcl, ccl, clisp, ecl, abcl]
+        include:
+          - { os: ubuntu-24.04, implementation: cmucl_binary }
+          - { os: ubuntu-24.04, implementation: clasp-common-lisp }
+          - { os: ubuntu-24.04, implementation: mkcl }
+    name: ${{ matrix.os }} / ${{ matrix.implementation }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v30
-      - name: Build library and run complete test suite
+      - name: Validate implementation
         shell: bash
+        env:
+          IMPLEMENTATION: ${{ matrix.implementation }}
         run: |
           set -euo pipefail
-          target=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).${{ matrix.check }}"
-          if nix build -L "$target" > ci-check.log 2>&1; then
-            tail -n 80 ci-check.log
-          else
-            tail -n 240 ci-check.log
-            exit 1
-          fi
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          mkdir -p reports
+          trap 'tail -n 100 reports/build.log' EXIT
+          nix build --keep-going -L ".#checks.$system.test-all-$IMPLEMENTATION" > reports/build.log 2>&1
+          cp -RL result/. reports/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: nix-log-${{ matrix.os }}-${{ matrix.check }}
-          path: ci-check.log
+          name: validation-${{ matrix.os }}-${{ matrix.implementation }}
+          path: reports/
           retention-days: 7

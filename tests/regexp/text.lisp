@@ -146,7 +146,6 @@
                      (list "[]" :badpat)
                      (list "\\" :badpat)
                      (list (string (code-char 0)) :badpat)
-                     (list (string (code-char 256)) :badpat)
                      (list "a{3,2}" :badbr)
                      (list "a{256}" :badbr)
                      (list "[[:bogus:]]" :ectype)

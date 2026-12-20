@@ -116,21 +116,16 @@
                 :description (format nil "class ~S excludes code 255" name)))))
 
 (defun run-domain-error-tests ()
-  ;; NUL and codes above 255 are invalid pattern characters.
+  ;; NUL remains outside the pattern domain.
   (check-error-code (string (code-char 0)) :badpat "NUL string literal")
   (check-error-code (code-char 0) :badpat "NUL character literal")
-  (check-error-code (string (code-char 256)) :badpat "code 256 string literal")
-  (check-error-code (code-char 256) :badpat "code 256 character literal")
-  (check-error-code (list :class (code-char 256)) :badpat
-                    "code 256 in bracket")
-  ;; The subject must be a string over codes 1..255.
+  (run-case (code-char 256) (string (code-char 256)) '((0 1))
+            :description "Unicode literal above the byte range")
   (run-for-backends
    (lambda (backend)
      (let ((regexp (compile-regexp "a" :backend backend)))
        (check-type-error (lambda () (search-regexp regexp (string (code-char 0))))
                          "NUL subject rejected")
-       (check-type-error (lambda () (search-regexp regexp (string (code-char 256))))
-                         "code 256 subject rejected")
        (check-type-error (lambda () (match-regexp regexp 42))
                          "non-string subject rejected"))))
   ;; Backend selection is validated.

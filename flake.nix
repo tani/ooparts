@@ -39,6 +39,10 @@
             flags = [ "-norc" "-load" "${./tools/advice/mkcl-gnu11.lisp}" ];
           } else pkgs.${impl};
           components = {
+            json = { library = "ooparts/json"; tests = "ooparts-tests/json"; };
+            toml = { library = "ooparts/toml"; tests = "ooparts-tests/toml"; };
+            pod = { library = "ooparts/pod"; tests = "ooparts-tests/pod"; };
+            utf8 = { library = "ooparts/utf8"; tests = "ooparts-tests/utf8"; };
             curry = { library = "ooparts/curry"; tests = "ooparts-tests/curry"; };
             test = { library = "ooparts/test"; tests = "ooparts-tests/test"; };
             readline = { library = "ooparts/readline"; tests = "ooparts-tests/readline"; };
@@ -57,7 +61,10 @@
               pname = "ooparts-${component}";
               version = "0.2.0";
               inherit src;
-              systems = [ settings.library settings.tests ]
+              # The curses suite imports the public library. Use that single
+              # ASDF root on x86 Linux CLISP to avoid a crash on the second load.
+              systems = lib.optional (!(component == "curses" && impl == "clisp" && system == "x86_64-linux")) settings.library
+                ++ [ settings.tests ]
                 ++ lib.optionals (component == "curry" || component == "all") [ "ooparts/curry/user" ]
                 ++ lib.optionals (component == "prolog" || component == "all") [ "ooparts/prolog/text/cli" ]
                 ++ lib.optionals (component == "sat" || component == "all") [ "ooparts/sat/cli" ];
@@ -73,16 +80,13 @@
             lispProgram = "${runtime}/bin/${options.program}";
             lispCommand = "${lispProgram} ${options.args}";
             evalForm = form: "${options.eval} '${form}'";
-            testImplementation =
-              if impl == "cmucl_binary" then "cmucl"
-              else if impl == "clasp-common-lisp" then "clasp"
-              else impl;
             testPackage = if component == "all" then "ooparts-tests/all" else settings.tests;
-            test = pkgs.writeShellScriptBin "ooparts-test" ''
-              exec ${lispCommand} \
+            mkTest = flags: arguments: pkgs.writeShellScriptBin "ooparts-test" ''
+              exec ${lispProgram} ${flags} ${options.args} \
                 ${evalForm ''(require "asdf")''} \
-                ${evalForm ''(handler-case (progn (asdf:load-system "${settings.tests}") (uiop:symbol-call :${testPackage} :run-tests) (uiop:quit 0)) (error (condition) (format *error-output* "~&~A~%" condition) (uiop:quit 1)))''}
+                ${evalForm ''(handler-case (progn (asdf:load-system "${settings.tests}") (uiop:symbol-call :${testPackage} :run-tests ${arguments}) (uiop:quit 0)) (error (condition) (format *error-output* "~&~A~%" condition) (uiop:quit 1)))''}
             '';
+            test = mkTest "" "";
             repl = pkgs.writeShellScriptBin "ooparts-repl" ''
               exec ${lispCommand} \
                 ${evalForm ''(require "asdf")''} \
@@ -90,52 +94,11 @@
                 ${lib.optionalString (component == "curry") ''${evalForm ''(ooparts/curry/user:enter)''} \
                 ''}${lib.optionalString (impl == "clisp") "-repl"} "$@"
             '';
-            continuationCheck = ''
-              export OOPARTS_CONT_FIXTURE_FASL="$TMPDIR/fixture.fasl"
-              cd ${src}
-              for script in compile-fixture load-fixture; do
-                ${lispCommand} \
-                  ${evalForm ''(require "asdf")''} \
-                  ${evalForm ''(load "tools/continuation/'"$script"'.lisp")''} \
-                  ${evalForm ''(uiop:quit 0)''}
-              done
-            '';
-            curryCheck = ''
-              python3 ${src}/tools/curry/generate-cl.py --check
-              export OOPARTS_CURRY_BUILD_DIRECTORY="$TMPDIR/curry/"
-              ${lispCommand} \
-                ${evalForm ''(load "${src}/tools/curry/compile-clean.lisp")''} \
-                ${evalForm ''(uiop:quit 0)''}
-            '';
-            terminalCheckPrelude = ''
-              export JAVA_TOOL_OPTIONS="--add-modules=jdk.incubator.foreign --enable-native-access=ALL-UNNAMED"
-              cp -R ${src} source
-              chmod -R u+w source
-              cd source
-            '';
-            cursesCheck = ''
-              ${terminalCheckPrelude}
-              python3 -m unittest discover -s tests/curses -p 'test_*.py' -v
-              python3 tools/curses/coverage.py --implementation ${testImplementation} --lisp ${lispProgram}
-              python3 tools/curses/test-terminal.py --implementation ${testImplementation} --lisp ${lispProgram}
-            '';
-            readlineCheck = ''
-              ${terminalCheckPrelude}
-              python3 tools/readline/test-terminal.py --implementation ${testImplementation} --lisp ${lispProgram}
-            '';
-            check = pkgs.runCommand "ooparts-test-${component}-${impl}" {
-              nativeBuildInputs = lib.optionals (builtins.elem component [ "curses" "readline" "curry" "all" ]) [ pkgs.python3 ];
-            } ''
-              export XDG_CACHE_HOME="$TMPDIR/asdf-cache"
-              ${lib.optionalString (component == "continuation" || component == "all") continuationCheck}
-              ${test}/bin/ooparts-test
-              ${lib.optionalString (component == "curry" || component == "all") curryCheck}
-              ${lib.optionalString (component == "curses") cursesCheck}
-              ${lib.optionalString (component == "readline") readlineCheck}
-              touch "$out"
-            '';
           in {
-            inherit library runtime test repl check;
+            inherit library runtime test repl;
+            check = import ./nix/validation.nix {
+              inherit pkgs lib src system impl lispProgram lispCommand evalForm mkTest;
+            };
           };
           # Every component is offered for every available implementation.
           # MKCL needs the internal adapters in src/continuation/environment.lisp
@@ -182,23 +145,9 @@
             } // lib.optionalAttrs (recipes ? sat-sbcl) {
               sat = cliApp "sat" "ooparts/sat/cli";
             };
-          checks = lib.mapAttrs'
-            (name: value: lib.nameValuePair "test-${name}" value.check)
-            (lib.filterAttrs
-              (name: _:
-                lib.hasPrefix "all-" name
-                || lib.hasPrefix "curses-" name
-                || lib.hasPrefix "readline-" name)
-              recipes)
-            // {
-              layout = pkgs.runCommand "ooparts-layout-and-licenses" {
-                nativeBuildInputs = [ pkgs.python3 ];
-              } ''
-                cd ${src}
-                python3 tools/check-layout.py
-                touch "$out"
-              '';
-            };
+          checks = lib.mapAttrs' (impl: _:
+            lib.nameValuePair "test-all-${impl}" recipes."all-${impl}".check
+          ) available;
           devShells = {
             default = pkgs.mkShell {
               packages = lib.mapAttrsToList (impl: _: lispFor impl) available

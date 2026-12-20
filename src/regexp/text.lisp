@@ -6,6 +6,7 @@
 ;;; character domain, plus the 2024 per-repetition minimal modifier.
 (uiop:define-package #:ooparts/regexp/text
   (:use #:cl)
+  (:import-from #:ooparts/utf8 #:scalar-p)
   (:import-from #:ooparts/regexp/model
     #:regexp-error)
   (:export #:parse-regexp-string))
@@ -38,12 +39,12 @@
                   :start2 start :end2 (+ start (length prefix))))))
 
 (defun %digit-p (character)
-  (and character (digit-char-p character)))
+  (and character (char<= #\0 character #\9) (digit-char-p character)))
 
 (defun %check-domain (pattern)
   (loop for character across pattern
         for code = (char-code character)
-        unless (<= 1 code 255)
+        unless (and (plusp code) (scalar-p code))
           do (error 'regexp-error :code :badpat :form pattern))
   pattern)
 
@@ -240,7 +241,7 @@
          (eql (char string index) #\{)
          (let ((position (1+ index)))
            (loop while (and (< position length)
-                            (digit-char-p (char string position)))
+                            (%digit-p (char string position)))
                  do (incf position))
            (and (> position (1+ index))
                 (or (and (< position length)
@@ -250,7 +251,7 @@
                          (progn
                            (incf position)
                            (loop while (and (< position length)
-                                            (digit-char-p (char string position)))
+                                            (%digit-p (char string position)))
                                  do (incf position))
                            (and (< position length)
                                 (eql (char string position) #\}))))))))))
@@ -265,7 +266,7 @@
     (labels ((digits ()
                (let ((begin (%parser-position parser)))
                  (loop while (and (< (%parser-position parser) length)
-                                  (digit-char-p (char string (%parser-position parser))))
+                                  (%digit-p (char string (%parser-position parser))))
                        do (incf (%parser-position parser)))
                  (if (= begin (%parser-position parser))
                      nil

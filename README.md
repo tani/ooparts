@@ -20,6 +20,10 @@ behavior, limitations and validation results.
 | Prolog | `ooparts/prolog` | [README](docs/prolog/README.md) |
 | SAT | `ooparts/sat` | [README](docs/sat/README.md) |
 | regexp | `ooparts/regexp` | [README](docs/regexp/README.md) |
+| POD | `ooparts/pod` | [README](docs/pod/README.md) |
+| TOML | `ooparts/toml` | [README](docs/toml/README.md) |
+| JSON | `ooparts/json` | [README](docs/json/README.md) |
+| UTF-8 | `ooparts/utf8` | [README](docs/utf8/README.md) |
 
 ## Load
 

@@ -16,8 +16,14 @@ CMUCL and MKCL. The source uses ANSI Common Lisp and ASDF/UIOP only.
 Compilation normalizes the expression and lowers it directly to an immutable
 edge graph in Lisp; matching uses either of two independent engines implemented
 in Lisp. Neither compilation nor matching uses C FFI, calls `setlocale`, or
-consults the host locale. The character domain and all classification tables
-are fixed to the C/POSIX locale, so results do not depend on the environment.
+consults the host locale. Unicode literals and ranges use scalar values.
+Named classes and case folding retain fixed C/POSIX behavior.
+
+Text patterns and subjects accept strings or UTF-8 octet vectors via
+[ooparts/utf8](../utf8/README.md). Captures are decoded strings. Both engines
+report zero-based character offsets with an exclusive end. A dot consumes
+one scalar, including a supplementary character on Unicode hosts. Combining
+sequences can span multiple positions. No normalization is performed.
 
 The supported surface covers literals, sequences, alternation, numbered
 captures, `:any`, `:bol`/`:eol`, the four quantifiers and the 2024 minimal
@@ -96,7 +102,7 @@ performs POSIX substring selection: it tries start offsets $0, 1, \ldots, n$ in
 order, where $n$ is the input length, and returns the result for the first start
 that has any match. An empty match at input end is eligible. Both functions
 return a `regexp-match` or `nil`; no match is `nil`, not a condition. The input
-must be a string whose characters all lie in the supported domain; it is
+after decoding must lie in the supported domain. A native string is
 validated in place without being copied, and a retained input string must not be
 mutated while it is referenced by a match.
 
@@ -158,7 +164,7 @@ fast path: both are portable Lisp code operating on the same graph.
 
 ## Limits, errors and portability
 
-The character domain is codes $1$ through $255$; the fixed class membership
+The character domain is host-representable nonzero Unicode scalars; the fixed class membership
 tables are defined in
 [the character domain section](SYNTAX.md#character-domain-and-c-locale-classes).
 Repetition bounds are integers from $0$ to $255$ with `minimum` not above
@@ -178,7 +184,7 @@ in the worst case.
 
 | Code | Cause |
 | --- | --- |
-| `:badpat` | Malformed or unknown form, wrong arity, invalid pattern character (NUL or code above 255), improper or circular input structure |
+| `:badpat` | Malformed or unknown form, wrong arity, invalid pattern character (NUL or non-scalar), improper or circular input structure |
 | `:badbr` | Invalid repetition bounds |
 | `:ectype` | Unknown POSIX class name |
 | `:ecollate` | Invalid collating or equivalence item |

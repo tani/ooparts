@@ -17,6 +17,14 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from lisp import add_lisp_arguments, lisp_command, options
 
 
+def tty_settings_match(original, restored):
+    # Darwin may set PENDIN when restoring ICANON, until the next read.
+    if sys.platform == 'darwin' and original[3] & termios.ICANON:
+        restored = restored.copy()
+        restored[3] = (restored[3] & ~termios.PENDIN) | (original[3] & termios.PENDIN)
+    return restored == original
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_lisp_arguments(parser)
@@ -71,7 +79,7 @@ def main():
                     os.write(master, b'q')
                 if b'CURSES-RESTORED' in output and 'restored' not in stages:
                     restored = termios.tcgetattr(slave)
-                    assert restored == original, ('TTY settings not restored', original, restored)
+                    assert tty_settings_match(original, restored), ('TTY settings not restored', original, restored)
                     stages.add('restored')
                     os.write(master, b'\n')
             status = proc.wait()

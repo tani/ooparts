@@ -73,12 +73,9 @@ scheme:
 - `apps.prolog` and `apps.sat` — SBCL command-line launchers installed as
   `ooparts-prolog` and `ooparts-sat`.
 - `apps.default` — the default recipe's REPL.
-- `checks.test-<recipe>` — regression check for that recipe, including the
-  continuation FASL and saved-core reload scripts where applicable. The flake
-  currently exposes `test-all-<implementation>`,
-  `test-curses-<implementation>`, and `test-readline-<implementation>` for each
-  available implementation, plus `checks.layout`.
-- `checks.layout` — runs `python3 tools/check-layout.py`.
+- `checks.test-all-<implementation>` — one validation target per available
+  implementation on the selected system. Individual component apps remain
+  available for local development.
 
 The overlay adds each supported library and test system to the corresponding
 Lisp package set and exports an `ooparts-<recipe>` wrapper around the recipe's
@@ -86,14 +83,27 @@ REPL.
 
 ## CI
 
-[`.github/workflows/test.yml`](../.github/workflows/test.yml) is the consumer.
-Its `sbcl` job runs the layout audit, the SAT zero-warning compile, the
-aggregate test suite, continuation reload tests, SAT differential and proof
-comparisons, the portable SAT path and both ISO profiles through `nix develop
-.#sbcl`. Its `matrix` job evaluates `nix eval .#checks.<system>` for
-`x86_64-linux`, `aarch64-linux` and `aarch64-darwin`, then the `test` job builds
-each advertised check with `nix build`.
+[GitHub Actions](../.github/workflows/test.yml) runs SBCL, CCL, CLISP, ECL
+and ABCL on x86-64 Linux, ARM Linux and ARM macOS. CMUCL, Clasp and MKCL
+also run on x86-64 Linux. When changing the pinned implementations, compare
+the matrix with `nix eval --json .#checks.x86_64-linux --apply builtins.attrNames`
+and the corresponding ARM system attributes.
 
-The presence of a Nix attribute is not evidence that its derivation built or
-that the implementation passed. Report source-level checks separately from
-actual `nix build` results.
+To reproduce a job on its host system, run
+
+```sh
+nix build --keep-going -L .#checks.x86_64-linux.test-all-sbcl
+```
+
+[The validation graph](../nix/validation.nix) shares one packaged runtime
+among the aggregate suite, terminal probes, continuation reloads and Curry
+compilation. The suite measures Curses coverage during its normal run.
+Curses and Readline share one writable workspace and ASDF cache for the
+isolated PTY processes. Independent derivations can finish even if another
+fails. Each job uploads its build log and successful builds include the
+reports under `result/`.
+
+SBCL checks layout, licenses and Python test infrastructure once per OS.
+The x86-64 Linux SBCL job also uses a 1 MiB control stack, restores a saved
+core and runs separate native and portable SAT comparisons, the compiler
+audit, ISO driver tests and both ISO term models.

@@ -35,25 +35,11 @@
 (defun %badpat (form)
   (%fail :badpat form))
 
-(defun %bits ()
-  (make-array 256 :element-type 'bit :initial-element 0))
-
 (defun %literal-bits (code)
-  (let ((bits (%bits)))
-    (setf (aref bits code) 1)
-    (when *case-insensitive*
-      (cond
-        ((<= 65 code 90) (setf (aref bits (+ code 32)) 1))
-        ((<= 97 code 122) (setf (aref bits (- code 32)) 1))))
-    bits))
+  (predicate-from-items (list (list :char (code-char code))) *case-insensitive* *newline* nil))
 
 (defun %any-bits ()
-  (let ((bits (%bits)))
-    (loop for code from 1 to 255
-          do (setf (aref bits code) 1))
-    (when *newline*
-      (setf (aref bits 10) 0))
-    bits))
+  (predicate-from-items nil nil *newline* t))
 
 ;;; Safe list walking. Every cons on the spine is marked while its elements
 ;;; are dispatched, so cycles are found even across element/form boundaries.

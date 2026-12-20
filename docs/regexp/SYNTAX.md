@@ -80,7 +80,7 @@ used by the [minimal-mode filter](SEMANTICS.md#minimal-mode-contextual-filtering
 `compile-regexp-string` parses POSIX extended regular-expression notation and
 compiles the result through the same pipeline as `compile-regexp`. It accepts the
 same keyword arguments and produces the same immutable `regexp` object; pattern
-characters are validated against the fixed domain ($1$ through $255$).
+characters are validated against the nonzero Unicode scalar domain.
 
 | Notation | Meaning |
 | --- | --- |
@@ -115,14 +115,12 @@ such as `(?:...)`, inline flags, or `\d`; the library-wide scope is in
 
 ## Character domain and C-locale classes
 
-The supported domain is character codes $1$ through $255$, represented by Lisp
-characters. NUL (code $0$) and codes above $255$ are invalid: in an expression
-they signal `regexp-error` with code `:badpat`, and in a subject string they
-signal `type-error`. Strings are not truncated or silently reinterpreted.
-Codes $128$ through $255$ are matchable by literals, explicit positive bracket
-items and ranges, `:any`, and applicable complemented bracket expressions, but
-have no membership in the twelve named classes. String positions therefore
-correspond one-to-one with C-locale byte positions.
+The supported domain comprises nonzero Unicode scalars representable by
+the host Lisp. NUL and non-scalars signal regexp error code :badpat in a
+native pattern and a type error in a native subject. Malformed UTF-8 octets
+signal a UTF-8 decoding error. Positions count decoded characters.
+Literals, ranges, dot and complemented classes cover the full domain.
+Named classes retain the C-locale definitions below.
 
 The twelve named classes are fixed to these code sets, with NUL excluded:
 
@@ -142,8 +140,8 @@ The twelve named classes are fixed to these code sets, with NUL excluded:
 | `:punct` | $33$--$47$ $\cup$ $58$--$64$ $\cup$ $91$--$96$ $\cup$ $123$--$126$ |
 
 Case folding pairs exactly the ASCII pairs A--Z and a--z. No other characters
-have case counterparts. Membership is precomputed as a 256-bit table per
-compiled predicate, with code $0$ never a member.
+have case counterparts. Predicates use a 256-bit table for low codes and
+inclusive intervals for higher codes. Complementation covers both domains.
 
 ## Flags
 

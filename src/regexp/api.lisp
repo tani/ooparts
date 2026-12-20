@@ -1,5 +1,6 @@
 (uiop:define-package #:ooparts/regexp/api
   (:use #:cl)
+  (:import-from #:ooparts/utf8 #:scalar-p #:as-string)
   (:import-from #:ooparts/regexp/model
     #:+re-dup-max+ #:compiled-graph-metadata
     #:make-regexp #:make-regexp-match #:regexp #:regexp-backend #:regexp-error
@@ -22,13 +23,15 @@
 
 (declaim (inline %check-group))
 
+(defun valid-subject-character-p (c)
+  (and (characterp c) (plusp (char-code c)) (scalar-p (char-code c))))
+
 (defun %check-input (string)
   (unless (stringp string)
     (error 'type-error :datum string :expected-type 'string))
   (loop for character across string
-        for code = (char-code character)
-        unless (<= 1 code 255)
-          do (error 'type-error :datum character :expected-type '(integer 1 255)))
+        unless (valid-subject-character-p character)
+          do (error 'type-error :datum character :expected-type '(satisfies valid-subject-character-p)))
   string)
 
 (defun compile-regexp (expression &key (backend :vm) case-insensitive newline minimal)
@@ -48,7 +51,7 @@
 
 (defun compile-regexp-string (pattern &key (backend :vm) case-insensitive newline minimal)
   "Compile POSIX ERE text PATTERN into an immutable REGEXP object."
-  (compile-regexp (parse-regexp-string pattern)
+  (compile-regexp (parse-regexp-string (as-string pattern))
                   :backend backend
                   :case-insensitive case-insensitive
                   :newline newline
@@ -74,13 +77,13 @@
 (defun match-regexp (regexp string &key not-bol not-eol)
   "Match the whole of STRING against REGEXP, returning a REGEXP-MATCH or NIL."
   (check-type regexp regexp)
-  (%check-input string)
+  (setf string (%check-input (as-string string)))
   (%match-at regexp string 0 t not-bol not-eol))
 
 (defun search-regexp (regexp string &key not-bol not-eol)
   "Return the leftmost REGEXP-MATCH in STRING, or NIL."
   (check-type regexp regexp)
-  (%check-input string)
+  (setf string (%check-input (as-string string)))
   (loop for start from 0 to (length string)
         for match = (%match-at regexp string start nil not-bol not-eol)
         when match return match))

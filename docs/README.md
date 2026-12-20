@@ -16,6 +16,10 @@ start. This page indexes the detailed documentation.
 | Prolog | [docs/prolog/README.md](prolog/README.md) | Stack-safe S-expression Prolog, DCGs, tabling, WAM-derived execution |
 | SAT | [docs/sat/README.md](sat/README.md) | Translated SATCH solver with resource-managed storage |
 | regexp | [docs/regexp/README.md](regexp/README.md) | POSIX.1-2024 extended regular expressions in portable Common Lisp |
+| POD | [docs/pod/README.md](pod/README.md) | Extensible POD reader, document trees and HTML5 |
+| TOML | [docs/toml/README.md](toml/README.md) | TOML 1.0 reader |
+| JSON | [docs/json/README.md](json/README.md) | JSON reader |
+| UTF-8 | [docs/utf8/README.md](utf8/README.md) | Strict UTF-8 codec |
 
 Additional per-library material sits beside those files, for example
 [continuation semantics](continuation/semantics.md),

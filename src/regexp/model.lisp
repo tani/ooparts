@@ -1,6 +1,7 @@
 ;;; Immutable data model and character tables for the regexp library.
 (uiop:define-package #:ooparts/regexp/model
   (:use #:cl)
+  (:import-from #:ooparts/utf8 #:scalar-p)
   (:export
    #:+re-dup-max+
    #:regexp-error #:regexp-error-code #:regexp-error-form
@@ -25,7 +26,7 @@
    #:assertion-satisfied-p #:predicate-from-items))
 (in-package #:ooparts/regexp/model)
 
-;;; The fixed C-locale character domain is 1..255.
+;;; POSIX interval repetition limit.
 (defconstant +re-dup-max+ 255)
 
 (define-condition regexp-error (error)
@@ -102,8 +103,8 @@ accepted for the compilation metadata."
   (edges #() :type simple-vector :read-only t)
   (metadata nil :type t :read-only t))
 
-;;; Bit-vector helpers. A predicate is a (simple-array bit (256)); index is
-;;; the character code and code 0 is never a member.
+;;; Dense low codes and sparse inclusive ranges for the rest of Unicode.
+(defstruct membership low ranges complement)
 
 (defun %make-bits ()
   (make-array 256 :element-type 'bit :initial-element 0))
@@ -129,15 +130,20 @@ accepted for the compilation metadata."
        (<= 0 id)
        (< id (length predicates))
        (integerp char-code)
-       (<= 0 char-code 255)
-       (= (aref (aref predicates id) char-code) 1)))
+       (plusp char-code) (scalar-p char-code)
+       (let ((p (aref predicates id)))
+         (if (< char-code 256)
+             (= (aref (membership-low p) char-code) 1)
+             (let ((hit (loop for (a . b) in (membership-ranges p)
+                              thereis (<= a char-code b))))
+               (if (membership-complement p) (not hit) hit))))))
 
 (defun character-code (character)
-  "Return the C-locale code of CHARACTER, signalling :badpat when invalid."
+  "Return the scalar code of CHARACTER, signalling :badpat when invalid."
   (unless (characterp character)
     (error 'regexp-error :code :badpat :form character))
   (let ((code (char-code character)))
-    (unless (<= 1 code 255)
+    (unless (and (plusp code) (scalar-p code))
       (error 'regexp-error :code :badpat :form character))
     code))
 
@@ -216,10 +222,14 @@ accepted for the compilation metadata."
   (and (consp list) (consp (cdr list)) (consp (cddr list))
        (null (cdddr list))))
 
-(defun %add-item (bits item case-insensitive)
+(defun add-range (p lo hi)
+  (when (< lo 256) (%set-range (membership-low p) lo (min hi 255)))
+  (when (> hi 255) (push (cons (max lo 256) hi) (membership-ranges p))))
+
+(defun %add-item (p item case-insensitive)
   (cond
     ((and (consp item) (eq (car item) :char) (%two-elements-p item))
-     (setf (aref bits (character-code (second item))) 1))
+     (let ((code (character-code (second item)))) (add-range p code code)))
     ((and (consp item) (eq (car item) :range) (%three-elements-p item))
      (let ((start (second item))
            (end (third item)))
@@ -229,26 +239,27 @@ accepted for the compilation metadata."
              (last-code (character-code end)))
          (unless (<= first-code last-code)
            (error 'regexp-error :code :erange :form item))
-         (%set-range bits first-code last-code))))
+         (add-range p first-code last-code))))
     ((and (consp item) (eq (car item) :posix) (%two-elements-p item))
      (let ((class (named-class-predicate (second item) case-insensitive)))
        (loop for code from 0 below 256
              when (= (aref class code) 1)
-               do (setf (aref bits code) 1))))
+               do (setf (aref (membership-low p) code) 1))))
     ((and (consp item)
           (or (eq (car item) :collating) (eq (car item) :equivalence))
           (%two-elements-p item))
      (unless (characterp (second item))
        (error 'regexp-error :code :ecollate :form item))
-     (setf (aref bits (character-code (second item))) 1))
+     (let ((code (character-code (second item)))) (add-range p code code)))
     (t
      (error 'regexp-error :code :badpat :form item))))
 
 (defun predicate-from-items (items case-insensitive newline complement-p)
-  "Build a 256-bit predicate from canonical bracket descriptors."
-  (let ((bits (%make-bits)))
+  "Build a scalar predicate from canonical bracket descriptors."
+  (let* ((bits (%make-bits))
+         (p (make-membership :low bits :complement complement-p)))
     (dolist (item items)
-      (%add-item bits item case-insensitive))
+      (%add-item p item case-insensitive))
     (when case-insensitive
       (%fold-bits bits))
     (when complement-p
@@ -258,5 +269,5 @@ accepted for the compilation metadata."
                 do (setf (aref complement code) 1))
         (when newline
           (setf (aref complement 10) 0))
-        (setf bits complement)))
-    bits))
+        (setf (membership-low p) complement)))
+    p))

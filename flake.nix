@@ -39,6 +39,10 @@
             flags = [ "-norc" "-load" "${./tools/advice/mkcl-gnu11.lisp}" ];
           } else pkgs.${impl};
           components = {
+            json = { library = "ooparts/json"; tests = "ooparts-tests/json"; };
+            toml = { library = "ooparts/toml"; tests = "ooparts-tests/toml"; };
+            pod = { library = "ooparts/pod"; tests = "ooparts-tests/pod"; };
+            utf8 = { library = "ooparts/utf8"; tests = "ooparts-tests/utf8"; };
             curry = { library = "ooparts/curry"; tests = "ooparts-tests/curry"; };
             test = { library = "ooparts/test"; tests = "ooparts-tests/test"; };
             readline = { library = "ooparts/readline"; tests = "ooparts-tests/readline"; };

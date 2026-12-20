@@ -20,20 +20,24 @@ limited to 10,000 in magnitude and nesting to 256. Unpaired surrogates fail.
 
 ## Grammar
 
-The [production DCG](../../src/json.lisp) lives in a private
-`ooparts/prolog` database. The lexer validates numbers with
-`ooparts/regexp` and decodes strings. The `value` rule synthesizes
-the tree while consuming the entire token stream via `phrase`.
-For example, the object production binds the list of key/value pairs.
+The [reader](../../src/json.lisp) passes decoded characters to the
+`document` DCG in a private `ooparts/prolog` database. Its `value` rule
+synthesizes the public term. The object production commits after its opening
+brace and passes an incremented depth to its members.
 
-~~~lisp
-(--> (value (:object ?pairs)) '(:open-object) ! (members ?pairs) '(:close-object))
-~~~
+```lisp
+(--> (value ?d (:object ?fields)) '(#\{) ! (do (< ?d 256) (is ?n (+ ?d 1)))
+     (ws) (members ?n ?fields) '(#\}))
+```
 
-Separate rules for the first element and the comma tail disallow trailing
-commas. The cut after the opening brace discards the remaining value
-alternatives. The DCG output is returned directly.
-Token lists and the intermediate tree add memory overhead for large documents.
+The [shared lexical DCGs](../../src/parsing.lisp) handle quotes, escapes,
+surrogate pairs and numeric conversion. JSON and TOML each constrain decimal
+spelling with `ooparts/regexp`. The decimal DCG calculates the sign,
+coefficient and scale before conversion to a host float. Separate rules
+for first items and comma tails reject trailing commas.
+
+The character list and Prolog machine allocate more memory than the earlier
+token-based implementation. See the [reader benchmark](../../benchmarks/prolog/readers.lisp).
 
 Validated on SBCL with `ooparts-tests/json` and the 283 required acceptance
 and rejection cases in JSONTestSuite revision 1ef36fa.

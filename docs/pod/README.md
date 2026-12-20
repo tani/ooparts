@@ -76,35 +76,49 @@ tree shape, escaping, UTF-8 commands, nesting, extensions and malformed input.
 
 ## Grammar
 
-Two entry rules in the [DCG](../../src/pod.lisp) handle block structure
-and inline markup. The block rules share logic variables for matching region
-names and consistent list kinds. Raw regions retain paragraph spans so
-handlers can access their original markup. Inline rules match opening and
-closing widths and synthesize nested formatting nodes. Each phrase runs in
-a private grammar database. Handlers run when projecting the chosen tree,
-outside Prolog backtracking.
+The [POD grammar](../../src/pod.lisp) runs in a private Prolog database.
+Lisp reads physical lines. The `lines` and `paragraphs` DCGs classify them,
+switch between source and documentation, and combine continuations.
+The `tokens` grammar recognizes commands with `ooparts/regexp` and Prolog
+predicates. The `document` grammar validates blocks, nesting, region names
+and list kinds through the end marker. A cut then commits to this structure
+before the `translate` grammar generates document nodes.
 
-The block grammar cuts after the common `=over` token and then chooses
-between a list and a quotation. Cutting to a list on `=over` alone would
-incorrectly reject quotations.
+The common `=over` prefix introduces both lists and quotations. A second
+decision after that prefix distinguishes them. List items use a difference
+list so their inline label can share a tail with the translated block body.
+Definition lists instead emit adjacent `dt` and `dd` elements.
+
+Inline rules consume characters. Opening and closing delimiters share
+a width represented by one list cell per angle bracket. A lookahead
+predicate leaves the input tail unchanged. Prolog clauses map formatting
+codes to elements, resolve entities and dispatch registered handlers.
+The link DCG separates a formatted label from its literal destination.
+
+Callbacks receive native Lisp values. A malformed block structure prevents
+handler invocation. Individual inline commands are processed while generating
+the document, so callbacks should tolerate a later inline error.
 
 ## Generating HTML with a DCG
 
 The HTML grammar takes a ground tree and a page mode. Calling
 `phrase` with an unbound output list and an empty remainder produces
-string chunks in document order. The same variable carries the validated
+strings and characters in document order. The same variable carries the validated
 tag name from the opening tag to the closing tag. Attributes and children
 are separate recursive productions. For example, the ordinary element rule
 generates these terminals and nonterminals.
 
 ~~~lisp
 (--> (node (:element ?tag ?attrs ?children)) !
-     (do (lisp ?name (tag-name ?tag)))
+     (do (tag-name ?tag ?name))
      '("<" ?name) (attributes ?attrs) '(">")
      (content ?tag ?name ?children))
 ~~~
 
 The transparent document rule precedes this rule. The content rules for
 `br` and `hr` commit before checking that the child list is empty.
-Unsafe hrefs produce no terminals. Lisp callbacks validate names and escape
-individual strings. Only the selected answer is written to the result string.
+Prolog predicates restrict element and attribute names. An href DCG checks
+the scheme and every remaining character. Unsafe hrefs produce no terminals.
+A text span with no HTML metacharacters can pass through unchanged. The
+escape DCG handles other spans. Only the selected answer is written to
+the result string.

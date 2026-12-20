@@ -36,7 +36,42 @@ Q<ok>" :embedded t :fragment t
                      '(:element :div nil ?children)))
     (assert (handler-case (progn (render-html5 bad) nil) (error () t)))))
 
+(defun check-character-grammar ()
+  (assert (equal (pod-to-html5 "B<<< a > I<b> >>> L<B<x>|/local> E<0x26>"
+                               :fragment t)
+                 "<p><strong>a &gt; <em>b</em></strong> <a href=\"/local\"><strong>x</strong></a> &amp;</p>"))
+  (assert (equal (pod-to-html5 "source
+
+=pod
+
+first
+line
+=cut
+skip
+
+=head2 More" :embedded t :fragment t)
+                 "<p>first line</p><h2>More</h2>"))
+  (assert (equal (pod-to-html5 "=over
+
+=item Term
+
+definition
+
+=item Other
+
+=back" :fragment t)
+                 "<dl><dt>Term</dt><dd><p>definition</p></dd><dt>Other</dt><dd></dd></dl>"))
+  (dolist (s '("E<0>" "E<0xD800>" "E<bad>" "B<<bad>>" "B<<< x >>"))
+    (assert (handler-case (progn (parse-pod s) nil) (error () t))))
+  (dolist (href '("JavaScript:bad" "x:y" "bad:" "foo\\bar" "https://bad url" "data:text/html,bad"))
+    (assert (equal (render-html5 (element :a (list (list :attr :href href)) "x") :fragment t)
+                   "<a>x</a>")))
+  (dolist (href '("HTTPS://example.org/" "mailto:a@example.org" "#section" "../index"))
+    (assert (equal (render-html5 (element :a (list (list :attr :href href)) "x") :fragment t)
+                   (format nil "<a href=\"~A\">x</a>" href)))))
+
 (defun run-tests ()
+  (check-character-grammar)
   (check-html-generation)
   (assert (equal (parse-pod "L<x|https://example.org>")
                  '(:element :document nil

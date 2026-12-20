@@ -6,6 +6,9 @@
 (in-package #:ooparts-tests/json)
 
 (defun run-tests ()
+  (assert (equal (parse-json "\"\\u002f\\/\"") "//"))
+  (dolist (s '("\"\\U00000041\"" "\"\\ud800\\u0041\"" "\"\\u+123\"" "[true false]"))
+    (assert (handler-case (progn (parse-json s) nil) (error () t))))
   ;; The public reader must not depend on the caller's predicate database.
   (let ((*database* (make-database :term-model :iso)))
     (assert (equalp (parse-json "[1,20,[],[3]]") '(:array (1 20 (:array nil) (:array (3)))))))

@@ -23,14 +23,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_lisp_arguments(parser)
     parser.add_argument('--output', type=Path, default=ROOT / 'build/curses/coverage.json')
+    parser.add_argument('--log', type=Path, help='Read a successful instrumented suite log instead of running Lisp')
     parser.add_argument('--no-gate', action='store_true')
     args = parser.parse_args()
     manifest = json.loads((ROOT / 'tests/curses/coverage-manifest.json').read_text())
-    with lisp_command(ROOT / 'tools/curses/coverage.lisp', **options(args)) as command:
-        proc = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if args.log:
+        output, status = args.log.read_text(errors='replace'), 0
+    else:
+        with lisp_command(ROOT / 'tools/curses/coverage.lisp', **options(args)) as command:
+            proc = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        output, status = proc.stdout, proc.returncode
     api = {}
     features = {}
-    for line in proc.stdout.splitlines():
+    for line in output.splitlines():
         parts = line.split('\t', 3)
         if parts[0] == 'CURSES-API' and len(parts) >= 3:
             api[parts[1]] = parts[2]
@@ -50,7 +55,7 @@ def main():
         'features': {'passed': len(feature_results) - len(failed), 'total': len(feature_results),
                      'percent': feature_percent, 'results': feature_results},
         'unexpected_features': sorted(set(features) - set(feature_results)),
-        'process_exit_code': proc.returncode,
+        'process_exit_code': status,
         'limits': ['API defined percentage measures public entry points, not semantic equivalence.',
                    'Feature percentage measures the frozen acceptance scenarios, not all possible ncurses behaviors.',
                    'Exercised API percentage is reported separately and is not inferred from symbol existence.',
@@ -58,7 +63,7 @@ def main():
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + '\n')
-    args.output.with_suffix('.log').write_text(proc.stdout)
+    args.output.with_suffix('.log').write_text(output)
     print(f"{args.implementation}: API {report['api']['defined']}/{report['api']['total']} ({api_percent:.2f}%), "
           f"features {report['features']['passed']}/{report['features']['total']} ({feature_percent:.2f}%), "
           f"exercised {report['api']['exercised_percent']:.2f}%")
@@ -66,8 +71,8 @@ def main():
         print('Missing API:', ', '.join(missing))
     for name in failed:
         print(name + ': ' + feature_results[name]['detail'])
-    if proc.returncode and not features:
-        print(proc.stdout[-5000:])
+    if status and not features:
+        print(output[-5000:])
     success = meets_threshold(report, manifest['threshold_percent'])
     return 0 if success or args.no_gate else 1
 

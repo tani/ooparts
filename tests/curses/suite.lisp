@@ -3,7 +3,8 @@
   (:import-from #:ooparts/curses)
   (:import-from #:ooparts/curses/model)
   (:import-from #:ooparts-tests/curses/features #:run-features)
-  (:export #:run-tests))
+  (:import-from #:ooparts/curses/metrics)
+  (:export #:run-tests #:run-with-coverage))
 (in-package #:ooparts-tests/curses/suite)
 
 (defvar *checks* 0)
@@ -170,3 +171,14 @@
     (check (null ooparts/curses:*screen*))
     (format t "~D Curses checks passed.~%" *checks*)
     (unless (run-features) (error "Curses feature tests failed.")) t))
+
+(defun run-with-coverage ()
+  (let ((called (make-hash-table :test #'equal)))
+    (let ((ooparts/curses/metrics:*api-observer*
+            (lambda (symbol) (setf (gethash (string-downcase (symbol-name symbol)) called) t))))
+      (run-tests))
+    (do-external-symbols (symbol :ooparts/curses)
+      (when (or (fboundp symbol) (boundp symbol))
+        (format t "~&CURSES-API~C~A~C~A~%" #\Tab (string-downcase (symbol-name symbol)) #\Tab
+                (if (gethash (string-downcase (symbol-name symbol)) called) "called" "defined"))))
+    t))

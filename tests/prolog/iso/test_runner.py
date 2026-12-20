@@ -157,7 +157,7 @@ conf_case(spoof,false,(write('(:OBSERVED PASS)'),true),[],true).
         self.assertEqual((result['status'],result['observation']),('FAIL','TIMEOUT'))
         self.assertEqual(self.run_case('ok')['status'],'PASS')
         with patch.object(iso,'HERE',self.root):
-            self.assertEqual(iso.run_case({'id':'ok','program':'fixture.pl'},'/bin/false',10)['status'],'FAIL')
+            self.assertEqual(iso.run_case({'id':'ok','program':'fixture.pl'},'false',10)['status'],'FAIL')
 
     def test_malformed_or_forged_success_is_failure(self):
         for content in ('[]','{"status":"PASS","observation":"not checked"}'):

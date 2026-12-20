@@ -30,24 +30,30 @@
 (defun decode-utf8 (bytes)
   "Reject malformed, truncated, overlong and non-scalar sequences."
   (check-type bytes vector)
-  (with-output-to-string (out)
-    (loop with i = 0 while (< i (length bytes))
-          for start = i for first = (aref bytes i)
-          for extra = (typecase first
+  (let ((i 0) (end (length bytes)))
+    (with-output-to-string (out)
+      ;; Keep every read inside its bounds check, including on CLISP.
+      (loop while (< i end) do
+        (let* ((start i)
+               (first (aref bytes i))
+               (extra (typecase first
                         ((integer 0 127) 0) ((integer #xc2 #xdf) 1)
                         ((integer #xe0 #xef) 2) ((integer #xf0 #xf4) 3)
-                        (t (error 'utf8-error :position i)))
-          for n = (logand first (aref #(#x7f #x1f #xf #x7) extra))
-          do (incf i)
-             (loop repeat extra for b = (and (< i (length bytes)) (aref bytes i))
-                   do (unless (typep b '(integer #x80 #xbf))
-                        (error 'utf8-error :position start))
-                      (setf n (+ (ash n 6) (logand b 63)))
-                      (incf i))
-             (unless (and (>= n (aref #(0 #x80 #x800 #x10000) extra))
-                          (scalar-p n) (< n char-code-limit) (code-char n))
-               (error 'utf8-error :position start))
-             (write-char (code-char n) out))))
+                        (t (error 'utf8-error :position start))))
+               (n (logand first (aref #(#x7f #x1f #xf #x7) extra))))
+          (incf i)
+          (when (> (+ i extra) end)
+            (error 'utf8-error :position start))
+          (loop repeat extra do
+            (let ((b (aref bytes i)))
+              (unless (typep b '(integer #x80 #xbf))
+                (error 'utf8-error :position start))
+              (setf n (+ (ash n 6) (logand b 63)))
+              (incf i)))
+          (unless (and (>= n (aref #(0 #x80 #x800 #x10000) extra))
+                       (scalar-p n) (< n char-code-limit) (code-char n))
+            (error 'utf8-error :position start))
+          (write-char (code-char n) out))))))
 
 (defun as-string (input)
   "Accept a native string or a UTF-8 octet vector."

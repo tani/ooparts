@@ -1,5 +1,6 @@
 (uiop:define-package #:ooparts/document
   (:use #:cl)
+  (:import-from #:ooparts/prolog #:---> #:--> #:phrase #:*database* #:make-database)
   (:export #:element #:render-html5))
 (in-package #:ooparts/document)
 
@@ -22,39 +23,64 @@
            (some (lambda (prefix) (uiop:string-prefix-p prefix (string-downcase s)))
                  '("https:" "http:" "mailto:")))))
 
-(defun emit (tree out)
-  (if (stringp tree)
-      (escape-text tree out)
-      (destructuring-bind (op tag attrs children) tree
-        (unless (eq op :element) (error "Expected an element term"))
-        (unless (member tag '(:document :section :article :aside :div :span :p
-                              :h1 :h2 :h3 :h4 :h5 :h6 :pre :code :em :strong :a
-                              :ul :ol :li :dl :dt :dd :blockquote :mark :kbd :samp
-                              :i :b :small :sub :sup :br :hr :table :tr :td :th))
-          (error "Unsupported element ~S" tag))
-        (let ((name (string-downcase (symbol-name tag))))
-          (unless (eq tag :document)
-            (format out "<~A" name)
-            (loop for (kind key value) in attrs do
-              (unless (eq kind :attr) (error "Expected an attribute term"))
-              (unless (member key '(:id :class :title :href :lang :start))
-                (error "Unsupported attribute ~S" key))
-              (when (or (not (eq key :href)) (safe-href value))
-                (format out " ~A=\"" (string-downcase (symbol-name key)))
-                (escape-text value out)
-                (write-char #\" out)))
-            (write-char #\> out))
-          (when (and children (member tag '(:br :hr))) (error "Void element with children"))
-          (dolist (child children) (emit child out))
-          (unless (member tag '(:document :br :hr))
-            (format out "</~A>" name))))))
+(defun escaped (text)
+  (check-type text string)
+  (with-output-to-string (out) (escape-text text out)))
+
+(defun tag-name (tag)
+  (unless (member tag '(:section :article :aside :div :span :p
+                        :h1 :h2 :h3 :h4 :h5 :h6 :pre :code :em :strong :a
+                        :ul :ol :li :dl :dt :dd :blockquote :mark :kbd :samp
+                        :i :b :small :sub :sup :br :hr :table :tr :td :th))
+    (error "Unsupported element ~S" tag))
+  (string-downcase (symbol-name tag)))
+
+(defun attribute-name (key)
+  (unless (member key '(:id :class :title :href :lang :start))
+    (error "Unsupported attribute ~S" key))
+  (string-downcase (symbol-name key)))
+
+;; Generate a difference list of string chunks. No output stream is mutated
+;; while Prolog is choosing a derivation.
+(defparameter *html-grammar*
+  (let ((*database* (make-database)))
+    (---> (html ?tree ?mode) (do (ground ?tree) (ground ?mode))
+          (page ?mode ?tree))
+    (---> (page :fragment ?tree) ! (node ?tree))
+    (--> (page (:full ?title) ?tree)
+         '("<!doctype html><html><head><meta charset=\"utf-8\"><title>")
+         (text ?title) '("</title></head><body>") (node ?tree) '("</body></html>"))
+
+    (---> (node (:element :document nil ?children)) ! (nodes ?children))
+    (--> (node (:element ?tag ?attrs ?children)) !
+         (do (lisp ?name (tag-name ?tag)))
+         '("<" ?name) (attributes ?attrs) '(">")
+         (content ?tag ?name ?children))
+    (--> (node ?s) (text ?s))
+    (---> (text ?s) (do (lisp ?encoded (escaped ?s))) '(?encoded))
+
+    ;; Commit before checking for children so an invalid void element
+    ;; cannot fall through to the paired-tag production.
+    (---> (content :br ?name ?children) ! (do (= ?children nil)))
+    (--> (content :hr ?name ?children) ! (do (= ?children nil)))
+    (--> (content ?tag ?name ?children) (nodes ?children) '("</" ?name ">"))
+    (---> (nodes nil) !)
+    (--> (nodes (?first . ?rest)) (node ?first) (nodes ?rest))
+
+    (---> (attributes nil) !)
+    (--> (attributes ((:attr ?key ?value) . ?rest))
+         (attribute ?key ?value) (attributes ?rest))
+    (---> (attribute :href ?value) (do (lispp (not (safe-href ?value)))) !)
+    (--> (attribute ?key ?value)
+         (do (lisp ?name (attribute-name ?key)))
+         '(" " ?name "=\"") (text ?value) '("\""))
+    *database*))
 
 (defun render-html5 (tree &key (title "") fragment)
-  "Serialize a document tree or an individual node."
-  (with-output-to-string (out)
-    (unless fragment
-      (write-string "<!doctype html><html><head><meta charset=\"utf-8\"><title>" out)
-      (escape-text title out)
-      (write-string "</title></head><body>" out))
-    (emit tree out)
-    (unless fragment (write-string "</body></html>" out))))
+  "Generate an HTML5 page or fragment from a ground document term."
+  (let* ((mode (if fragment :fragment (list :full title)))
+         (goal (list 'html tree mode))
+         (answer (first (phrase goal '?chunks nil :database *html-grammar* :limit 1))))
+    (unless answer (error "Invalid HTML5 document term"))
+    (with-output-to-string (out)
+      (dolist (chunk (cdr (assoc '?chunks answer))) (write-string chunk out)))))

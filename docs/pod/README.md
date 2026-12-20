@@ -34,6 +34,25 @@ Entity support covers numeric references, lt, gt, amp, quot, sol, verbar
 and nbsp. Links use literal targets. Perl manual and section resolution,
 a full named entity catalog and lossless POD round trips are outside this subset.
 
+## Translating POD to HTML5
+
+The POD DCGs parse paragraphs and inline commands into a document term.
+The [HTML5 DCG](../../src/document.lisp) then runs in generation mode.
+Use the combined entry point or keep the intermediate term for another
+consumer.
+
+~~~lisp
+(ooparts/pod:pod-to-html5 "B<Hello> & I<world>" :fragment t)
+;; => "<p><strong>Hello</strong> &amp; <em>world</em></p>"
+
+(let ((tree (ooparts/pod:parse-pod "B<Hello> & I<world>")))
+  (ooparts/document:render-html5 tree :title "Greeting"))
+~~~
+
+The combined entry point passes `:embedded`, `:block-commands` and
+`:inline-commands` to `parse-pod`, then `:title` and `:fragment` to
+`render-html5`. Both paths use the same intermediate term.
+
 ## Reusing the tree
 
 `ooparts/document` loads independently. A node is a string or
@@ -68,3 +87,24 @@ outside Prolog backtracking.
 The block grammar cuts after the common `=over` token and then chooses
 between a list and a quotation. Cutting to a list on `=over` alone would
 incorrectly reject quotations.
+
+## Generating HTML with a DCG
+
+The HTML grammar takes a ground tree and a page mode. Calling
+`phrase` with an unbound output list and an empty remainder produces
+string chunks in document order. The same variable carries the validated
+tag name from the opening tag to the closing tag. Attributes and children
+are separate recursive productions. For example, the ordinary element rule
+generates these terminals and nonterminals.
+
+~~~lisp
+(--> (node (:element ?tag ?attrs ?children)) !
+     (do (lisp ?name (tag-name ?tag)))
+     '("<" ?name) (attributes ?attrs) '(">")
+     (content ?tag ?name ?children))
+~~~
+
+The transparent document rule precedes this rule. The content rules for
+`br` and `hr` commit before checking that the child list is empty.
+Unsafe hrefs produce no terminals. Lisp callbacks validate names and escape
+individual strings. Only the selected answer is written to the result string.

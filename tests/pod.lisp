@@ -2,11 +2,42 @@
   (:use #:cl)
   (:import-from #:ooparts/utf8 #:encode-utf8)
   (:import-from #:ooparts/document #:element #:render-html5)
-  (:import-from #:ooparts/pod #:parse-pod)
+  (:import-from #:ooparts/pod #:parse-pod #:pod-to-html5)
   (:export #:run-tests))
 (in-package #:ooparts-tests/pod)
 
+(defun check-html-generation ()
+  (let* ((source "=head1 A & B
+
+B<one I<two>> L<link|https://example.org/?a=1&b=2>")
+         (fragment "<h1>A &amp; B</h1><p><strong>one <em>two</em></strong> <a href=\"https://example.org/?a=1&amp;b=2\">link</a></p>")
+         (page (concatenate 'string
+                            "<!doctype html><html><head><meta charset=\"utf-8\"><title>"
+                            "&lt;title&gt;</title></head><body>" fragment "</body></html>")))
+    (assert (equal (render-html5 (parse-pod source) :fragment t) fragment))
+    (assert (equal (pod-to-html5 (encode-utf8 source) :title "<title>") page)))
+  (assert (equal (pod-to-html5 "" :fragment t) ""))
+  (assert (equal (pod-to-html5 "skip
+
+=note Q<raw>
+
+Q<ok>" :embedded t :fragment t
+             :block-commands (list (cons "note" (lambda (s) (element :aside nil s))))
+             :inline-commands (list (cons "Q" (lambda (xs) (list :element :mark nil xs)))))
+                 "<aside>Q&lt;raw&gt;</aside><p><mark>ok</mark></p>"))
+  (let ((tree (element :div '((:attr :class "a&b") (:attr :title "\"c\""))
+                       (element :br nil) (element :hr nil)
+                       (element :a '((:attr :href "JavaScript:alert(1)") (:attr :id "ok")) "x"))))
+    (assert (equal (render-html5 tree :fragment t)
+                   "<div class=\"a&amp;b\" title=\"&quot;c&quot;\"><br><hr><a id=\"ok\">x</a></div>")))
+  (dolist (bad (list (element :br nil "bad") (element :hr nil "bad")
+                     (element :script nil "x") (element :p '((:attr :onclick "x")))
+                     (element :a '((:attr :href "https://example.org" "extra")))
+                     '(:element :div nil ?children)))
+    (assert (handler-case (progn (render-html5 bad) nil) (error () t)))))
+
 (defun run-tests ()
+  (check-html-generation)
   (assert (equal (parse-pod "L<x|https://example.org>")
                  '(:element :document nil
                    ((:element :p nil

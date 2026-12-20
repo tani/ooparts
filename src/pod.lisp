@@ -3,7 +3,7 @@
   (:import-from #:ooparts/prolog #:---> #:--> #:*database* #:make-database #:!)
   (:import-from #:ooparts/regexp #:compile-regexp-string #:match-regexp #:match-string)
   (:import-from #:ooparts/document #:element #:render-html5)
-  (:export #:parse-pod #:render-html5))
+  (:export #:parse-pod #:render-html5 #:pod-to-html5))
 (in-package #:ooparts/pod)
 
 (defvar *inline*)
@@ -210,3 +210,9 @@
          (names (make-hash-table :test #'equal))
          (tokens (loop for p across source for i from 0 collect (paragraph-token p i names))))
     (document (parse-tokens *grammar* 'blocks tokens) source)))
+
+(defun pod-to-html5 (string &key inline-commands block-commands embedded (title "") fragment)
+  "Parse POD into a document term and generate HTML5 from that term."
+  (render-html5 (parse-pod string :inline-commands inline-commands
+                                 :block-commands block-commands :embedded embedded)
+                :title title :fragment fragment))
